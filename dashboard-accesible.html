@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Universidad - Accesible</title>
+    <style>
+        /* ============================================
+           MICRO-INTERACCION #1: Toast de Notificacion
+           ============================================
+           QUE HACE: Muestra avisos temporales cuando hay actualizaciones
+           POR QUE AYUDA: En un dashboard informativo, los usuarios necesitan
+           saber cuando hay informacion nueva sin interrumpir su lectura.
+           Un adulto mayor puede ver claramente el aviso sin perderlo.
+        */
+
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #1a5f2a;
+            color: white;
+            padding: 16px 24px;
+            border-radius: 8px;
+            border-left: 4px solid #4ade80;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            transform: translateX(120%);
+            transition: transform 0.3s ease-out;
+            font-size: 1rem;
+            max-width: 320px;
+        }
+
+        .toast.visible {
+            transform: translateX(0);
+        }
+
+        .toast-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            margin-right: 12px;
+            background: #4ade80;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        /* ============================================
+           MICRO-INTERACCION #2: Indicador de Cambio
+           ============================================
+           QUE HACE: Muestra si una metrica subio o bajo con animacion sutil
+           POR QUE AYUDA: En tableros con datos (inscripciones, asistencia),
+           el usuario detecta cambios sin leer numeros. Un icono de flecha
+           + color verde/rojo comunica instantaneamente la tendencia.
+        */
+
+        .metric-card {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin: 16px;
+            display: inline-block;
+            min-width: 200px;
+        }
+
+        .metric-label {
+            color: #64748b;
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+        }
+
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #1e293b;
+        }
+
+        .metric-change {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-weight: 600;
+            margin-top: 8px;
+            gap: 4px;
+        }
+
+        .metric-change.up {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .metric-change.down {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        /* Clase para activar animacion bajo demanda */
+        .metric-change .arrow {
+            display: inline-block;
+            font-weight: bold;
+        }
+
+        .metric-change.animate-up .arrow {
+            animation: bounce-up 0.5s ease;
+        }
+
+        .metric-change.animate-down .arrow {
+            animation: bounce-down 0.5s ease;
+        }
+
+        @keyframes bounce-up {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-6px); }
+        }
+
+        @keyframes bounce-down {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(6px); }
+        }
+
+        /* ============================================
+           ACCESIBILIDAD: prefers-reduced-motion
+           ============================================
+           ESTRATEGIA: Cuando el usuario tiene activado "reducir movimiento"
+           en su sistema operativo, eliminamos TODAS las animaciones y
+           transiciones, pero MANTENEMOS el feedback visual con:
+           - Cambios de color instantaneos
+           - Iconos estaticos (flecha arriba/abajo)
+           - Bordes mas gruesos para visibilidad
+
+           DECISION: No animamos el toast deslizandose, aparece directo.
+           El indicador de cambio no rebota, solo muestra el color+icono.
+        */
+
+        @media (prefers-reduced-motion: reduce) {
+            /* Eliminar TODAS las transiciones y animaciones */
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+
+            /* Toast: aparece instantaneo sin deslizar */
+            .toast {
+                transform: none;
+                opacity: 0;
+            }
+
+            .toast.visible {
+                opacity: 1;
+            }
+
+            /* Indicador: borde mas grueso compensa falta de animacion */
+            .metric-change {
+                border: 2px solid currentColor;
+            }
+
+            /* Las flechas no se mueven, pero el color+icono dan feedback */
+            .metric-change .arrow {
+                animation: none !important;
+            }
+        }
+
+        /* Estilos generales del dashboard */
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #f1f5f9;
+            padding: 20px;
+            margin: 0;
+        }
+
+        h1, h2, h3 { color: #1e293b; }
+
+        .dashboard-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .lazy-section {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 0.4s ease, transform 0.4s ease;
+            min-height: 200px;
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            margin: 20px 0;
+        }
+
+        .lazy-section.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .lazy-section {
+                opacity: 1;
+                transform: none;
+            }
+        }
+
+        .controls {
+            margin: 20px 0;
+            padding: 16px;
+            background: white;
+            border-radius: 8px;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 8px 8px 8px 0;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        button:focus {
+            outline: 3px solid #93c5fd;
+            outline-offset: 2px;
+        }
+
+        .search-container {
+            margin: 20px 0;
+        }
+
+        .search-input {
+            padding: 12px 16px;
+            font-size: 1rem;
+            border: 2px solid #e2e8f0;
+            border-radius: 8px;
+            width: 300px;
+        }
+
+        .search-input:focus {
+            border-color: #2563eb;
+            outline: none;
+        }
+
+        .search-results {
+            padding: 10px;
+            color: #64748b;
+        }
+
+        /* Feedback visual para actualizacion */
+        .metric-card.updating {
+            box-shadow: 0 0 0 3px #3b82f6;
+        }
+
+        /* Estilos para contenido de secciones */
+        .event-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .event-item {
+            display: flex;
+            align-items: flex-start;
+            padding: 12px 0;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .event-item:last-child {
+            border-bottom: none;
+        }
+
+        .event-date {
+            background: #2563eb;
+            color: white;
+            padding: 8px 12px;
+            border-radius: 8px;
+            text-align: center;
+            min-width: 50px;
+            margin-right: 16px;
+        }
+
+        .event-date .day {
+            font-size: 1.5rem;
+            font-weight: bold;
+            line-height: 1;
+        }
+
+        .event-date .month {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+        }
+
+        .event-info h4 {
+            margin: 0 0 4px 0;
+            color: #1e293b;
+        }
+
+        .event-info p {
+            margin: 0;
+            color: #64748b;
+            font-size: 0.9rem;
+        }
+
+        .news-item {
+            padding: 16px 0;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .news-item:last-child {
+            border-bottom: none;
+        }
+
+        .news-item h4 {
+            margin: 0 0 8px 0;
+            color: #1e293b;
+        }
+
+        .news-item p {
+            margin: 0 0 8px 0;
+            color: #64748b;
+            font-size: 0.9rem;
+        }
+
+        .news-meta {
+            font-size: 0.8rem;
+            color: #94a3b8;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 16px;
+            margin-top: 16px;
+        }
+
+        .stat-item {
+            background: #f8fafc;
+            padding: 16px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat-item .stat-value {
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #2563eb;
+        }
+
+        .stat-item .stat-label {
+            font-size: 0.85rem;
+            color: #64748b;
+            margin-top: 4px;
+        }
+
+        .progress-bar {
+            background: #e2e8f0;
+            border-radius: 4px;
+            height: 8px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+
+        .progress-bar .fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.3s ease;
+        }
+
+        .progress-bar .fill.green { background: #22c55e; }
+        .progress-bar .fill.blue { background: #3b82f6; }
+        .progress-bar .fill.yellow { background: #eab308; }
+    </style>
+</head>
+<body>
+    <h1>Panel Informativo Universidad</h1>
+
+    <div class="dashboard-grid">
+        <div class="metric-card" id="card1">
+            <div class="metric-label">Estudiantes Inscritos</div>
+            <div class="metric-value" id="value1">2,847</div>
+            <div class="metric-change up" id="metric1">
+                <span class="arrow">↑</span>
+                <span class="text">+12% vs mes anterior</span>
+            </div>
+        </div>
+
+        <div class="metric-card" id="card2">
+            <div class="metric-label">Asistencia Promedio</div>
+            <div class="metric-value" id="value2">78%</div>
+            <div class="metric-change down" id="metric2">
+                <span class="arrow">↓</span>
+                <span class="text">-3% vs semana pasada</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="search-container">
+        <h2>Busqueda de Informacion</h2>
+        <input type="text" class="search-input" id="searchInput" placeholder="Buscar cursos, eventos..." aria-label="Buscar en el dashboard">
+        <div class="search-results" id="searchResults" role="status" aria-live="polite">Escribe para buscar...</div>
+    </div>
+
+    <div class="controls">
+        <h3>Controles de Demostracion</h3>
+        <button onclick="mostrarToast()">Simular Nueva Notificacion</button>
+        <button onclick="actualizarMetrica()">Simular Actualizacion de Datos</button>
+    </div>
+
+    <!-- Secciones lazy para demostrar IntersectionObserver -->
+    <div class="lazy-section" data-lazy>
+        <h3>Calendario de Eventos</h3>
+        <ul class="event-list">
+            <li class="event-item">
+                <div class="event-date">
+                    <div class="day">18</div>
+                    <div class="month">Ene</div>
+                </div>
+                <div class="event-info">
+                    <h4>Inicio de Inscripciones - Semestre 2026-1</h4>
+                    <p>Apertura del sistema de inscripciones para estudiantes regulares. Edificio Central, 8:00 AM</p>
+                </div>
+            </li>
+            <li class="event-item">
+                <div class="event-date">
+                    <div class="day">22</div>
+                    <div class="month">Ene</div>
+                </div>
+                <div class="event-info">
+                    <h4>Charla: Inteligencia Artificial en la Educacion</h4>
+                    <p>Auditorio Principal. Ponente: Dra. Maria Gonzalez. Entrada libre.</p>
+                </div>
+            </li>
+            <li class="event-item">
+                <div class="event-date">
+                    <div class="day">25</div>
+                    <div class="month">Ene</div>
+                </div>
+                <div class="event-info">
+                    <h4>Feria de Empleo Universitario</h4>
+                    <p>Mas de 30 empresas participantes. Explanada Central, 9:00 AM - 5:00 PM</p>
+                </div>
+            </li>
+            <li class="event-item">
+                <div class="event-date">
+                    <div class="day">01</div>
+                    <div class="month">Feb</div>
+                </div>
+                <div class="event-info">
+                    <h4>Inicio de Clases - Semestre 2026-1</h4>
+                    <p>Todas las facultades. Consulta tu horario en el portal estudiantil.</p>
+                </div>
+            </li>
+        </ul>
+    </div>
+
+    <div class="lazy-section" data-lazy>
+        <h3>Noticias Recientes</h3>
+        <div class="news-item">
+            <h4>Universidad obtiene acreditacion internacional en Ingenieria</h4>
+            <p>El programa de Ingenieria de Sistemas recibio la acreditacion ABET, posicionando a la universidad entre las mejores de la region en formacion tecnologica.</p>
+            <span class="news-meta">Publicado: 15 Enero 2026 | Categoria: Institucional</span>
+        </div>
+        <div class="news-item">
+            <h4>Nuevo laboratorio de investigacion en energias renovables</h4>
+            <p>Con una inversion de 2 millones de dolares, el nuevo laboratorio permitira a estudiantes e investigadores desarrollar proyectos de energia solar y eolica.</p>
+            <span class="news-meta">Publicado: 12 Enero 2026 | Categoria: Investigacion</span>
+        </div>
+        <div class="news-item">
+            <h4>Convocatoria abierta para becas de posgrado 2026</h4>
+            <p>Estudiantes con promedio superior a 8.5 pueden aplicar a becas completas para maestria y doctorado. Fecha limite: 28 de febrero.</p>
+            <span class="news-meta">Publicado: 10 Enero 2026 | Categoria: Becas</span>
+        </div>
+    </div>
+
+    <div class="lazy-section" data-lazy>
+        <h3>Estadisticas Detalladas</h3>
+        <div class="stats-grid">
+            <div class="stat-item">
+                <div class="stat-value">12,450</div>
+                <div class="stat-label">Estudiantes Activos</div>
+                <div class="progress-bar"><div class="fill green" style="width: 85%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">847</div>
+                <div class="stat-label">Docentes</div>
+                <div class="progress-bar"><div class="fill blue" style="width: 72%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">156</div>
+                <div class="stat-label">Programas Academicos</div>
+                <div class="progress-bar"><div class="fill green" style="width: 90%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">94%</div>
+                <div class="stat-label">Tasa de Empleabilidad</div>
+                <div class="progress-bar"><div class="fill green" style="width: 94%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">23</div>
+                <div class="stat-label">Convenios Internacionales</div>
+                <div class="progress-bar"><div class="fill blue" style="width: 65%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">78%</div>
+                <div class="stat-label">Asistencia Promedio</div>
+                <div class="progress-bar"><div class="fill yellow" style="width: 78%"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast de notificacion -->
+    <div class="toast" id="toast" role="alert" aria-live="assertive">
+        <span class="toast-icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#1a5f2a">
+                <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>
+            </svg>
+        </span>
+        <span class="toast-message">Nuevo aviso publicado</span>
+    </div>
+
+    <script>
+        /* ============================================
+           RENDIMIENTO: IntersectionObserver + Debounce
+           ============================================ */
+
+        // =============================================
+        // TECNICA 1: IntersectionObserver
+        // DONDE: Secciones lazy del dashboard
+        // POR QUE: En un celular modesto, cargar y animar TODO el contenido
+        // al inicio causa lag. Con IntersectionObserver, las secciones
+        // inferiores (calendario, noticias, estadisticas) solo se activan
+        // cuando el usuario hace scroll hasta ellas. Esto reduce:
+        // - Carga inicial de CPU (no hay animaciones corriendo fuera de vista)
+        // - Uso de memoria (podriamos diferir fetch de datos)
+        // - Jank en scroll (el navegador no repinta elementos invisibles)
+        // =============================================
+
+        const observerOptions = {
+            root: null,           // viewport como contenedor
+            rootMargin: '50px',   // activar 50px ANTES de ser visible (preload suave)
+            threshold: 0.1        // cuando 10% del elemento es visible
+        };
+
+        const sectionObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                    // Dejamos de observar una vez visible (one-time animation)
+                    sectionObserver.unobserve(entry.target);
+                }
+            });
+        }, observerOptions);
+
+        // Observar todas las secciones lazy
+        document.querySelectorAll('[data-lazy]').forEach(section => {
+            sectionObserver.observe(section);
+        });
+
+        // =============================================
+        // TECNICA 2: Debounce
+        // DONDE: Campo de busqueda
+        // POR QUE: Si el usuario escribe "programacion" letra por letra,
+        // sin debounce disparariamos 12 busquedas en 2 segundos.
+        // Con debounce de 300ms, solo buscamos cuando PARA de escribir.
+        // Esto evita:
+        // - Multiples fetch al servidor (ahorra datos moviles)
+        // - Re-renders constantes del DOM (previene jank)
+        // - Sobrecarga en dispositivos lentos
+        // =============================================
+
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                clearTimeout(timeout);
+                timeout = setTimeout(() => func.apply(this, args), wait);
+            };
+        }
+
+        const searchInput = document.getElementById('searchInput');
+        const searchResults = document.getElementById('searchResults');
+
+        // Funcion de busqueda simulada
+        function realizarBusqueda(query) {
+            if (query.length < 2) {
+                searchResults.textContent = 'Escribe al menos 2 caracteres...';
+                return;
+            }
+            // Simula resultado (en produccion seria fetch al servidor)
+            searchResults.textContent = 'Buscando "' + query + '"... (3 resultados encontrados)';
+        }
+
+        // Aplicamos debounce de 300ms al input
+        const busquedaConDebounce = debounce(realizarBusqueda, 300);
+
+        searchInput.addEventListener('input', (e) => {
+            busquedaConDebounce(e.target.value);
+        });
+
+        // =============================================
+        // Funciones de demostracion para micro-interacciones
+        // =============================================
+
+        function mostrarToast() {
+            const toast = document.getElementById('toast');
+            toast.classList.add('visible');
+
+            // Auto-ocultar despues de 4 segundos
+            setTimeout(() => {
+                toast.classList.remove('visible');
+            }, 4000);
+        }
+
+        function actualizarMetrica() {
+            // === ACTUALIZAR METRICA 1: Estudiantes Inscritos ===
+            const card1 = document.getElementById('card1');
+            const metric1 = document.getElementById('metric1');
+            const value1 = document.getElementById('value1');
+
+            const nuevoValor1 = Math.floor(Math.random() * 500) + 2500;
+            const cambio1 = nuevoValor1 > 2847 ? 'up' : 'down';
+            const porcentaje1 = Math.abs(((nuevoValor1 - 2847) / 2847) * 100).toFixed(1);
+
+            card1.classList.add('updating');
+            value1.textContent = nuevoValor1.toLocaleString();
+
+            metric1.classList.remove('up', 'down', 'animate-up', 'animate-down');
+            metric1.classList.add(cambio1);
+
+            const arrow1 = metric1.querySelector('.arrow');
+            const text1 = metric1.querySelector('.text');
+            arrow1.textContent = cambio1 === 'up' ? '↑' : '↓';
+            text1.textContent = (cambio1 === 'up' ? '+' : '-') + porcentaje1 + '% vs mes anterior';
+
+            void metric1.offsetWidth;
+            metric1.classList.add(cambio1 === 'up' ? 'animate-up' : 'animate-down');
+
+            // === ACTUALIZAR METRICA 2: Asistencia Promedio ===
+            const card2 = document.getElementById('card2');
+            const metric2 = document.getElementById('metric2');
+            const value2 = document.getElementById('value2');
+
+            const nuevoValor2 = Math.floor(Math.random() * 30) + 65; // Entre 65% y 95%
+            const cambio2 = nuevoValor2 > 78 ? 'up' : 'down';
+            const porcentaje2 = Math.abs(nuevoValor2 - 78);
+
+            card2.classList.add('updating');
+            value2.textContent = nuevoValor2 + '%';
+
+            metric2.classList.remove('up', 'down', 'animate-up', 'animate-down');
+            metric2.classList.add(cambio2);
+
+            const arrow2 = metric2.querySelector('.arrow');
+            const text2 = metric2.querySelector('.text');
+            arrow2.textContent = cambio2 === 'up' ? '↑' : '↓';
+            text2.textContent = (cambio2 === 'up' ? '+' : '-') + porcentaje2 + '% vs semana pasada';
+
+            void metric2.offsetWidth;
+            metric2.classList.add(cambio2 === 'up' ? 'animate-up' : 'animate-down');
+
+            // === LIMPIAR FEEDBACK VISUAL ===
+            setTimeout(() => {
+                card1.classList.remove('updating');
+                card2.classList.remove('updating');
+            }, 600);
+
+            setTimeout(() => {
+                metric1.classList.remove('animate-up', 'animate-down');
+                metric2.classList.remove('animate-up', 'animate-down');
+            }, 500);
+        }
+
+        // Activar animacion inicial al cargar
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('metric1').classList.add('animate-up');
+            document.getElementById('metric2').classList.add('animate-down');
+        });
+    </script>
+</body>
+</html>
